@@ -134,9 +134,9 @@ async function addContest(req, res) {
     }
 
     await db.query(
-      `INSERT INTO Contests (title, slug, contest_type, contest_number, start_time, contest_status, platform)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [name, slug, contestType, contestNumber, date, dbContestStatus, dbPlatform]
+      `INSERT INTO Contests (title, slug, contest_type, contest_number, start_time, contest_status)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [name, slug, contestType, contestNumber, date, dbContestStatus]
     );
 
     return res.json({ success: true, message: 'Contest added successfully.' });

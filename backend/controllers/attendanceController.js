@@ -269,14 +269,14 @@ async function getContestAttendance(req, res) {
   try {
     // 1. Resolve the contest and its platform
     const contestRows = await db.query(
-      "SELECT contest_id, platform, title, start_time, slug, contest_status, duration FROM Contests WHERE contest_id = ? OR slug = ?",
+      "SELECT contest_id, title, start_time, slug, contest_status, duration FROM Contests WHERE contest_id = ? OR slug = ?",
       [cName, cName]
     );
     if (contestRows.length === 0) {
       return res.status(404).json({ success: false, message: 'Contest not found.' });
     }
     const contest = contestRows[0];
-    const platform = (contest.platform || 'LeetCode').toLowerCase();
+    const platform = 'leetcode';
 
     // Map platform parameters
     const usernameCol = `${platform}_username`;
@@ -358,7 +358,7 @@ async function getContestAttendance(req, res) {
       if (status === 'absent') {
         if (!item.platform_username || !item.platform_username.trim()) {
           reason = 'Username Not Linked';
-        } else if (!isRegistered) {
+        } else if (!isRegistered && item.attendance_status !== 'PRESENT') {
           reason = 'Not Registered';
         } else {
           reason = 'Registered but Did Not Participate';
@@ -385,7 +385,7 @@ async function getContestAttendance(req, res) {
         last_updated: item.last_updated,
         contest_rank: item.contest_rank,
         rating_change: item.rating_change || 0,
-        problems_solved: item.problems_solved !== null ? item.problems_solved : (status === 'present' ? 4 : 0),
+        problems_solved: item.problems_solved !== null ? item.problems_solved : null,
         total_problems: platform === 'leetcode' ? 4 : null,
         reason: reason
       };
@@ -584,6 +584,7 @@ async function getStudentAttendanceHistory(req, res) {
 
     const leetcodeRanking = profile ? {
       rating: parseFloat(profile.current_rating),
+      highestRating: parseFloat(profile.highest_rating),
       globalRanking: profile.global_ranking,
       attendedContestsCount: rawHistory.length
     } : null;
@@ -682,19 +683,24 @@ async function getStudentAttendanceHistory(req, res) {
       const durationMs = (item.duration || 5400) * 1000;
       const endTime = new Date(startTime.getTime() + durationMs);
       
+      const isFuture = startTime > now;
       const isOngoing = startTime <= now && endTime > now;
       const isUnrated = item.contest_status && item.contest_status.toLowerCase() === 'unrated';
-      
+
       let hasAttended = false;
-      if (item.attendance_source === 'MANUAL' && item.attendance_status) {
-        hasAttended = item.attendance_status === 'PRESENT';
+      if (item.attendance_status === 'PRESENT') {
+        hasAttended = true;
+      } else if (item.attendance_status && item.attendance_source === 'MANUAL') {
+        hasAttended = false;
       } else {
         hasAttended = attendedTitles.has(item.contest_name.trim().toLowerCase()) || item.is_joined > 0;
       }
-      
+
       let attendanceStatus = 'ABSENT';
       if (!isEligible) {
         attendanceStatus = 'NOT_APPLICABLE';
+      } else if (isFuture) {
+        attendanceStatus = 'UPCOMING';
       } else if (isOngoing) {
         attendanceStatus = 'ONGOING';
       } else if (isUnrated) {

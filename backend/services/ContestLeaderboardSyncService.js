@@ -523,8 +523,8 @@ class ContestLeaderboardSyncService {
       }
 
       const insertResult = await db.query(`
-        INSERT INTO Contests (title, slug, contest_type, contest_number, start_time, duration, contest_status, platform, source)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'LeetCode', 'SYNC')
+        INSERT INTO Contests (title, slug, contest_type, contest_number, start_time, duration, contest_status, source)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'SYNC')
       `, [title, contestSlug, contestType, contestNumber, startTime, duration, contestStatus]);
 
       contestId = insertResult.insertId;

@@ -59,15 +59,15 @@ async function getPlatformAnalytics(req, res) {
   // ── AUTOMATIC ON-DEMAND SYNC CHECK ──
   try {
     const unsyncedContests = await db.query(
-      `SELECT contest_id, title 
-       FROM Contests 
-       WHERE platform = ? AND contest_status != 'Cancelled'
+      `SELECT contest_id, title
+       FROM Contests
+       WHERE contest_status != 'Cancelled'
          AND (
            last_synced_at IS NULL
            OR (start_time <= NOW() AND DATE_ADD(start_time, INTERVAL duration SECOND) > NOW() AND last_synced_at < DATE_SUB(NOW(), INTERVAL 2 MINUTE))
            OR (DATE_ADD(start_time, INTERVAL duration SECOND) <= NOW() AND last_synced_at < DATE_ADD(start_time, INTERVAL duration SECOND))
          )`,
-      [dbPlatform]
+      []
     );
 
     if (unsyncedContests.length > 0) {
@@ -202,7 +202,7 @@ async function getPlatformAnalytics(req, res) {
     }
 
     const dbContests = await db.query(
-      `SELECT c.contest_id, c.title as contest_name, c.slug as contest_slug, c.start_time as contest_date, c.contest_status, c.contest_type, c.duration, c.platform,
+      `SELECT c.contest_id, c.title as contest_name, c.slug as contest_slug, c.start_time as contest_date, c.contest_status, c.contest_type, c.duration,
               ar.attendance_status, ar.attendance_source, ar.remarks, ar.last_updated,
               (SELECT COUNT(*) FROM Registrations r WHERE r.contest_id = c.contest_id AND r.user_id = ?) as is_registered,
               (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.contest_id = c.contest_id AND p.user_id = ?) as is_joined,
@@ -210,14 +210,12 @@ async function getPlatformAnalytics(req, res) {
               (${attCountSubquery}) as attendance_count
        FROM Contests c
        LEFT JOIN AttendanceRecords ar ON c.contest_id = ar.contest_id AND ar.user_id = ?
-       WHERE c.platform = ?
        ORDER BY c.start_time DESC`,
       [
         studentId === 'all' ? 0 : studentId,
         studentId === 'all' ? 0 : studentId,
         ...countParams,
-        studentId === 'all' ? 0 : studentId,
-        dbPlatform
+        studentId === 'all' ? 0 : studentId
       ]
     );
 
@@ -561,8 +559,8 @@ async function getPlatformAnalytics(req, res) {
              COUNT(CASE WHEN ar.attendance_status IN ('PRESENT', 'ABSENT') THEN 1 END) as total
            FROM AttendanceRecords ar
            JOIN Contests c ON ar.contest_id = c.contest_id
-           WHERE ar.user_id IN (${studentIdsInBatch.join(',')}) AND c.platform = ? AND c.contest_status = 'Rated'`,
-          [dbPlatform]
+           WHERE ar.user_id IN (${studentIdsInBatch.join(',')}) AND c.contest_status = 'Rated'`,
+          []
         );
         
         const totalEligibleRecords = attStats[0]?.total || 0;
@@ -585,7 +583,7 @@ async function getPlatformAnalytics(req, res) {
 
     // 10. Student Summaries (Strictly using this platform's metrics)
     let studentSummariesFilter = '';
-    const studentSummaryParams = [dbPlatform, dbPlatform];
+    const studentSummaryParams = [];
     if (batch) {
       studentSummariesFilter += ' AND u.academic_batch = ?';
       studentSummaryParams.push(batch);
@@ -599,9 +597,9 @@ async function getPlatformAnalytics(req, res) {
               ROUND(IFNULL(${ratingCol}, ${platform.toLowerCase() === 'leetcode' ? 1500 : 0})) as current_rating,
               ROUND(IFNULL(${highestRatingCol}, ${platform.toLowerCase() === 'leetcode' ? 1500 : 0})) as best_rating,
               (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Contests c ON ar.contest_id = c.contest_id
-               WHERE ar.user_id = u.id AND c.platform = ? AND c.contest_status = 'Rated' AND ar.attendance_status IN ('PRESENT', 'ABSENT')) as total_eligible,
+               WHERE ar.user_id = u.id AND c.contest_status = 'Rated' AND ar.attendance_status IN ('PRESENT', 'ABSENT')) as total_eligible,
               (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Contests c ON ar.contest_id = c.contest_id
-               WHERE ar.user_id = u.id AND c.platform = ? AND c.contest_status = 'Rated' AND ar.attendance_status = 'PRESENT') as attended_count
+               WHERE ar.user_id = u.id AND c.contest_status = 'Rated' AND ar.attendance_status = 'PRESENT') as attended_count
        FROM Users u
        LEFT JOIN ${profileTable} p ON u.id = p.user_id
        WHERE u.status = 'active'${studentSummariesFilter}

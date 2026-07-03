@@ -16,10 +16,7 @@ import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
 import Departments from './pages/Departments';
 import Login from './pages/Login';
-import Notifications from './pages/Notifications';
 import LiveMonitor from './pages/LiveMonitor';
-import PlacementDashboard from './pages/PlacementDashboard';
-import AiInsights from './pages/AiInsights';
 import DataHealth from './pages/DataHealth';
 
 function LayoutWrapper() {
@@ -66,9 +63,6 @@ function LayoutWrapper() {
               <Route path="/archive" element={<Archive />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/departments" element={<Departments />} />
-              <Route path="/notifications" element={<Notifications />} />
-              <Route path="/placement" element={<PlacementDashboard />} />
-              <Route path="/ai-insights" element={<AiInsights />} />
               <Route path="/admin/data-health" element={user.role === 'Super Admin' ? <DataHealth /> : <Navigate to="/" replace />} />
 
               {/* Fallback routing */}

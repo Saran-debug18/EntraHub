@@ -420,44 +420,6 @@ function Profile() {
             })}
           </div>
 
-          {/* Rating History Chart */}
-          {(ratingHistory.leetcode?.length > 0 || ratingHistory.codechef?.length > 0 || ratingHistory.codeforces?.length > 0) && (
-            <div className="rounded-xl border border-slate-200/60 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-primary-500" />
-                  <h4 className="font-bold text-xs text-slate-800 dark:text-slate-200 uppercase tracking-wider">Rating History</h4>
-                </div>
-                <div className="flex gap-1">
-                  {['leetcode','codechef','codeforces'].filter(p => (ratingHistory[p] || []).length > 0).map(p => (
-                    <button
-                      key={p}
-                      onClick={() => setRatingChartPlatform(p)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide transition-all ${
-                        ratingChartPlatform === p
-                          ? p === 'leetcode' ? 'bg-primary-500 text-white' : p === 'codechef' ? 'bg-amber-500 text-white' : 'bg-rose-500 text-white'
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-                      }`}
-                    >
-                      {p === 'leetcode' ? 'LC' : p === 'codechef' ? 'CC' : 'CF'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="h-48">
-                {buildRatingChartData(ratingChartPlatform) ? (
-                  <Line data={buildRatingChartData(ratingChartPlatform)} options={ratingChartOptions} />
-                ) : (
-                  <div className="h-full flex items-center justify-center text-slate-400 text-xs">
-                    No rating history available for {ratingChartPlatform}.
-                  </div>
-                )}
-              </div>
-              <p className="text-[10px] text-slate-400 mt-2 text-center">
-                {(ratingHistory[ratingChartPlatform] || []).length} contest{(ratingHistory[ratingChartPlatform] || []).length !== 1 ? 's' : ''} tracked
-              </p>
-            </div>
-          )}
         </div>
       )}
 
@@ -584,17 +546,20 @@ function Profile() {
             <div className="relative border-l-2 border-slate-200 dark:border-slate-800 ml-4 pl-6 space-y-5">
               {filteredContests.map((c) => {
                 const isPresent = c.attendance_status === 'PRESENT';
+                const isUpcoming = c.attendance_status === 'UPCOMING';
                 const isExpanded = expandedContestId === c.contest_id;
-                
+
                 return (
                   <div key={c.contest_id} className="relative">
                     {/* Visual dot on vertical timeline */}
                     <span className={`absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full border-2 bg-white dark:bg-slate-900 transition-all ${
                       isPresent
                         ? 'border-emerald-500 text-emerald-500 shadow-sm shadow-emerald-500/10'
+                        : isUpcoming
+                        ? 'border-blue-400 text-blue-400 shadow-sm shadow-blue-400/10'
                         : 'border-rose-500 text-rose-500 shadow-sm shadow-rose-500/10'
                     }`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${isPresent ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                      <span className={`h-1.5 w-1.5 rounded-full ${isPresent ? 'bg-emerald-500' : isUpcoming ? 'bg-blue-400' : 'bg-rose-500'}`}></span>
                     </span>
 
                     {/* Timeline card container */}
@@ -616,9 +581,11 @@ function Profile() {
                           <span className={`inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 font-bold text-[10px] uppercase border ${
                             isPresent
                               ? 'bg-emerald-50 border-emerald-200/20 text-emerald-600 dark:bg-emerald-950/20 dark:text-emerald-400 dark:border-emerald-900/30'
+                              : isUpcoming
+                              ? 'bg-blue-50 border-blue-200/20 text-blue-600 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-900/30'
                               : 'bg-rose-50 border-rose-200/20 text-rose-600 dark:bg-rose-950/20 dark:text-rose-400 dark:border-rose-900/30'
                           }`}>
-                            Status: {isPresent ? 'Present ✅' : 'Absent ❌'}
+                            Status: {isPresent ? 'Present ✅' : isUpcoming ? 'Upcoming 🕐' : 'Absent ❌'}
                           </span>
 
                           <button
@@ -633,32 +600,6 @@ function Profile() {
                       {/* Collapsible Details */}
                       {isExpanded && (
                         <div className="mt-3.5 border-t border-slate-100 dark:border-slate-800 pt-3.5 text-xs grid grid-cols-1 sm:grid-cols-2 gap-4 animate-fade-in">
-                          {/* LeetCode stats */}
-                          {isPresent && c.global_rank ? (
-                            <div className="col-span-1 sm:col-span-2 bg-gradient-to-r from-primary-50/40 to-indigo-50/40 dark:from-slate-850/40 dark:to-slate-800/10 rounded-xl p-3 border border-slate-100/60 dark:border-slate-800 space-y-2">
-                              <span className="text-[10px] font-extrabold text-primary-600 dark:text-primary-400 uppercase tracking-widest block">{(c.platform || 'LeetCode')} Performance Stats</span>
-                              <div className="grid grid-cols-3 gap-2">
-                                <div>
-                                  <span className="text-slate-450 block text-[9px] uppercase font-bold">Global Rank</span>
-                                  <span className="font-extrabold text-sm text-slate-755 dark:text-slate-200">{c.global_rank}</span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-455 block text-[9px] uppercase font-bold">Problems Solved</span>
-                                  <span className="font-extrabold text-sm text-slate-755 dark:text-slate-200">{c.problems_solved} / {c.total_problems}</span>
-                                </div>
-                                <div>
-                                  <span className="text-slate-455 block text-[9px] uppercase font-bold">Contest Rating</span>
-                                  <span className="font-extrabold text-sm text-slate-755 dark:text-slate-200">
-                                    {c.rating} {c.rating_change !== 0 && (
-                                      <span className={`text-[10px] font-bold ${c.rating_change > 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                        ({c.rating_change > 0 ? '+' : ''}{c.rating_change})
-                                      </span>
-                                    )}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          ) : null}
 
                           {/* Audit logs */}
                           <div className="bg-slate-50/40 dark:bg-slate-800/20 rounded-xl p-3 border border-slate-100 dark:border-slate-850 space-y-1.5">

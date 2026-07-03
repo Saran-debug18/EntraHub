@@ -83,12 +83,12 @@ async function initializeDatabase() {
 
     console.log('[DB] MySQL connection pool initialized successfully.');
 
-    // 4. Run schema setup
+    // 4. Run schema setup (check for Users — the post-migration table name)
     let schemaNeeded = false;
     try {
       const conn = await pool.getConnection();
       try {
-        await conn.query("SELECT 1 FROM students LIMIT 1");
+        await conn.query("SELECT 1 FROM Users LIMIT 1");
       } catch (err) {
         schemaNeeded = true;
       } finally {
@@ -121,6 +121,24 @@ async function initializeDatabase() {
         next_retry TIMESTAMP NULL DEFAULT NULL,
         UNIQUE KEY idx_user_platform (user_id, platform),
         FOREIGN KEY (user_id) REFERENCES Users(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB
+    `);
+
+    // Ensure Contests table exists (may be missing if schema was never fully re-run)
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS Contests (
+        contest_id INT AUTO_INCREMENT PRIMARY KEY,
+        title VARCHAR(255) NOT NULL,
+        slug VARCHAR(255) UNIQUE NOT NULL,
+        contest_type ENUM('Weekly','Biweekly') NOT NULL,
+        contest_number INT NOT NULL,
+        start_time DATETIME NOT NULL,
+        duration INT,
+        contest_status ENUM('Rated','Unrated') DEFAULT 'Rated',
+        source VARCHAR(50) DEFAULT 'ENTRANTHUB',
+        last_synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_start_time (start_time)
       ) ENGINE=InnoDB
     `);
 

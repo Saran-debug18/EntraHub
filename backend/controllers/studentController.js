@@ -111,6 +111,25 @@ async function addStudent(req, res) {
     const trimmedForces = codeforcesUsername ? codeforcesUsername.trim() : null;
     const trimmedRank = hackerrankUsername ? hackerrankUsername.trim() : null;
 
+    // Format Validation Rules
+    const leetcodeRegex = /^[a-zA-Z0-9_-]{3,30}$/;
+    const codeforcesRegex = /^[a-zA-Z0-9_-]{3,24}$/;
+    const codechefRegex = /^[a-zA-Z0-9_]{3,30}$/;
+    const hackerrankRegex = /^[a-zA-Z0-9_.-]{3,30}$/;
+
+    if (!leetcodeRegex.test(trimmedLC)) {
+      return res.status(400).json({ success: false, message: 'Invalid LeetCode username format.' });
+    }
+    if (trimmedChef && !codechefRegex.test(trimmedChef)) {
+      return res.status(400).json({ success: false, message: 'Invalid CodeChef username format.' });
+    }
+    if (trimmedForces && !codeforcesRegex.test(trimmedForces)) {
+      return res.status(400).json({ success: false, message: 'Invalid Codeforces username format.' });
+    }
+    if (trimmedRank && !hackerrankRegex.test(trimmedRank)) {
+      return res.status(400).json({ success: false, message: 'Invalid HackerRank username format.' });
+    }
+
     // Check duplicates in DB
     const checkRoll = await db.query('SELECT id FROM Users WHERE roll_no = ?', [trimmedRoll]);
     if (checkRoll && checkRoll.length > 0) {
@@ -270,6 +289,25 @@ async function editStudent(req, res) {
     const trimmedChef = codechefUsername ? codechefUsername.trim() : null;
     const trimmedForces = codeforcesUsername ? codeforcesUsername.trim() : null;
     const trimmedRank = hackerrankUsername ? hackerrankUsername.trim() : null;
+
+    // Format Validation Rules
+    const leetcodeRegex = /^[a-zA-Z0-9_-]{3,30}$/;
+    const codeforcesRegex = /^[a-zA-Z0-9_-]{3,24}$/;
+    const codechefRegex = /^[a-zA-Z0-9_]{3,30}$/;
+    const hackerrankRegex = /^[a-zA-Z0-9_.-]{3,30}$/;
+
+    if (!leetcodeRegex.test(trimmedLC)) {
+      return res.status(400).json({ success: false, message: 'Invalid LeetCode username format.' });
+    }
+    if (trimmedChef && !codechefRegex.test(trimmedChef)) {
+      return res.status(400).json({ success: false, message: 'Invalid CodeChef username format.' });
+    }
+    if (trimmedForces && !codeforcesRegex.test(trimmedForces)) {
+      return res.status(400).json({ success: false, message: 'Invalid Codeforces username format.' });
+    }
+    if (trimmedRank && !hackerrankRegex.test(trimmedRank)) {
+      return res.status(400).json({ success: false, message: 'Invalid HackerRank username format.' });
+    }
 
     // Check duplicate roll number
     const checkRoll = await db.query('SELECT id FROM Users WHERE roll_no = ? AND id != ?', [trimmedRoll, id]);
@@ -638,8 +676,10 @@ async function archiveStudents(req, res) {
     const studentIds = studentsToArchive.map(s => s.id);
     
     // Batch Update Status to graduated
+    const archivePlaceholders = studentIds.map(() => '?').join(',');
     await db.query(
-      "UPDATE Users SET status = 'graduated' WHERE id IN (" + studentIds.join(',') + ")"
+      `UPDATE Users SET status = 'graduated' WHERE id IN (${archivePlaceholders})`,
+      studentIds
     );
 
     return res.json({
@@ -654,7 +694,7 @@ async function archiveStudents(req, res) {
 
 // 7. Restore Graduated Student Records to Active (Supports Batch or Individual)
 async function restoreStudents(req, res) {
-  const { studentId, department, academicBatch, academicYear } = req.body;
+  const { studentId, department, academicBatch, academicYear, section } = req.body;
 
   try {
     if (studentId) {
@@ -688,8 +728,10 @@ async function restoreStudents(req, res) {
     const studentIds = studentsToRestore.map(s => s.id);
 
     // Batch Update Status to active
+    const restorePlaceholders = studentIds.map(() => '?').join(',');
     await db.query(
-      "UPDATE Users SET status = 'active' WHERE id IN (" + studentIds.join(',') + ")"
+      `UPDATE Users SET status = 'active' WHERE id IN (${restorePlaceholders})`,
+      studentIds
     );
 
     return res.json({
@@ -868,6 +910,15 @@ async function getStudentsDataHealth(req, res) {
     const cfRows = await db.query("SELECT user_id, current_rating, problems_solved, last_synced FROM CodeforcesProfiles");
     const hrRows = await db.query("SELECT user_id, problems_solved, last_synced FROM HackerRankProfiles");
 
+    // Fetch all sync state rows
+    const syncRows = await db.query(`
+      SELECT user_id, platform, username, sync_status, last_successful_sync, last_attempt, retry_count, failure_reason, failure_category, data_completeness, next_retry
+      FROM StudentPlatformSync
+    `);
+
+    // Map by "user_id:platform"
+    const syncMap = new Map(syncRows.map(r => [`${r.user_id}:${r.platform.toLowerCase()}`, r]));
+
     // Index profiles by user_id
     const lcMap = new Map(lcRows.map(r => [r.user_id, r]));
     const ccMap = new Map(ccRows.map(r => [r.user_id, r]));
@@ -946,51 +997,71 @@ async function getStudentsDataHealth(req, res) {
       checkPlatformDup(user.hackerrank_username, 'HackerRank', hrCounts);
 
       // Check platform sync status
-      const getPlatformStatus = (platform, username, profileMap, statObj) => {
+      const getPlatformStatus = (platformKey, username, profileMap, statObj) => {
+        const platLower = platformKey.toLowerCase();
         if (!username || !username.trim()) {
           return { connected: false };
         }
         statObj.total++;
+        
+        const syncState = syncMap.get(`${user.id}:${platLower}`);
         const profile = profileMap.get(user.id);
-        if (!profile || !profile.last_synced) {
-          syncErrors.push(`${platform} profile has never successfully synchronized`);
-          return { connected: true, synced: false, username };
+        
+        if (syncState && (syncState.sync_status === 'Healthy' || syncState.sync_status === 'Partial')) {
+          statObj.synced++;
         }
-        statObj.synced++;
+        
         return {
           connected: true,
-          synced: true,
           username,
-          lastSynced: profile.last_synced,
-          problemsSolved: profile.problems_solved || 0,
-          currentRating: profile.current_rating || 0
+          syncStatus: syncState ? syncState.sync_status : 'Never Synced',
+          lastSuccessfulSync: syncState ? syncState.last_successful_sync : null,
+          lastAttempt: syncState ? syncState.last_attempt : null,
+          retryCount: syncState ? syncState.retry_count : 0,
+          failureReason: syncState ? syncState.failure_reason : null,
+          failureCategory: syncState ? syncState.failure_category : null,
+          dataCompleteness: syncState ? syncState.data_completeness : 0,
+          nextRetry: syncState ? syncState.next_retry : null,
+          problemsSolved: profile ? (profile.problems_solved || 0) : 0,
+          currentRating: profile ? (profile.current_rating || 0) : 0
         };
       };
 
       const connections = {
-        leetcode: getPlatformStatus('LeetCode', user.leetcode_username, lcMap, platformStats.leetcode),
-        codechef: getPlatformStatus('CodeChef', user.codechef_username, ccMap, platformStats.codechef),
-        codeforces: getPlatformStatus('Codeforces', user.codeforces_username, cfMap, platformStats.codeforces),
-        hackerrank: getPlatformStatus('HackerRank', user.hackerrank_username, hrMap, platformStats.hackerrank)
+        leetcode: getPlatformStatus('leetcode', user.leetcode_username, lcMap, platformStats.leetcode),
+        codechef: getPlatformStatus('codechef', user.codechef_username, ccMap, platformStats.codechef),
+        codeforces: getPlatformStatus('codeforces', user.codeforces_username, cfMap, platformStats.codeforces),
+        hackerrank: getPlatformStatus('hackerrank', user.hackerrank_username, hrMap, platformStats.hackerrank)
       };
 
       if (!user.leetcode_username || !user.leetcode_username.trim()) {
         missingFields.push('leetcode_username (Required)');
       }
 
-      // Calculate health score (starts at 100)
+      // Calculate health score dynamically
       let score = 100;
+      let totalConnected = 0;
+      let totalPoints = 0;
       
-      const hasAnyConnection = Object.values(connections).some(conn => conn.connected);
-      if (!hasAnyConnection) {
-        score -= 15;
-        syncErrors.push('No platform accounts connected');
-      } else {
-        Object.entries(connections).forEach(([platName, conn]) => {
-          if (conn.connected && !conn.synced) {
-            score -= 15;
+      Object.entries(connections).forEach(([platName, conn]) => {
+        if (conn.connected) {
+          totalConnected++;
+          if (conn.syncStatus === 'Healthy') {
+            totalPoints += 100;
+          } else if (conn.syncStatus === 'Partial') {
+            totalPoints += conn.dataCompleteness;
+          } else {
+            totalPoints += 0;
+            syncErrors.push(`${platName} profile synchronization status is: ${conn.syncStatus}`);
           }
-        });
+        }
+      });
+      
+      if (totalConnected > 0) {
+        score = Math.round(totalPoints / totalConnected);
+      } else {
+        score = 0;
+        syncErrors.push('No platform accounts connected');
       }
 
       missingFields.forEach(f => {
@@ -1041,7 +1112,7 @@ async function getStudentsDataHealth(req, res) {
     const totalSynced = platformStats.leetcode.synced + platformStats.codechef.synced + platformStats.codeforces.synced + platformStats.hackerrank.synced;
     const overallRate = totalConnections > 0 ? Math.round((totalSynced / totalConnections) * 100) : 100;
 
-    // System Health percentage = average of all student health scores
+    // System Health percentage
     const avgHealthScore = totalStudents > 0 
       ? Math.round(studentHealths.reduce((sum, s) => sum + s.healthScore, 0) / totalStudents)
       : 100;
@@ -1074,8 +1145,47 @@ async function getStudentsDataHealth(req, res) {
   }
 }
 
+async function syncStudentPlatformManual(req, res) {
+  const { id, platform } = req.params;
+  try {
+    const { syncStudentPlatform } = require('../utils/scheduler');
+    const result = await syncStudentPlatform(Number(id), platform, true); // forceSync = true
+    if (result.success) {
+      return res.json({ success: true, message: `Successfully synchronized ${platform}`, status: result.status, completenessScore: result.completenessScore });
+    } else {
+      return res.status(500).json({ success: false, message: result.error, category: result.category });
+    }
+  } catch (err) {
+    console.error('[Manual Sync] Error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function forceFullSync(req, res) {
+  try {
+    const { syncAllData } = require('../utils/scheduler');
+    syncAllData(true).catch(err => console.error('[Full Sync Error]', err.message));
+    return res.json({ success: true, message: 'Platform-wide synchronization started in background.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function clearCacheManual(req, res) {
+  try {
+    const cache = require('../services/analyticsCacheService');
+    cache.invalidateAll();
+    return res.json({ success: true, message: 'Analytics and placement cache successfully invalidated.' });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getStudentsDataHealth,
+  syncStudentPlatformManual,
+  forceFullSync,
+  clearCacheManual,
   getStudents,
   addStudent,
   editStudent,

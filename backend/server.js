@@ -17,8 +17,6 @@ const healthRoutes = require('./routes/health');
 const authRoutes = require('./routes/auth');
 const contestmasterRoutes = require('./routes/contestmaster');
 const contestLeaderboardSyncRoutes = require('./routes/contestLeaderboardSync');
-const placementRoutes = require('./routes/placement');
-const aiRoutes = require('./routes/ai');
 
 
 const app = express();
@@ -43,8 +41,6 @@ app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/contestmaster', contestmasterRoutes);
 app.use('/api/contest', contestLeaderboardSyncRoutes);
-app.use('/api/placement', placementRoutes);
-app.use('/api/ai', aiRoutes);
 
 
 // API v1 namespace aliases (backward compatible — both /api/ and /api/v1/ work)
@@ -60,8 +56,6 @@ app.use('/api/v1/health', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/contestmaster', contestmasterRoutes);
 app.use('/api/v1/contest', contestLeaderboardSyncRoutes);
-app.use('/api/v1/placement', placementRoutes);
-app.use('/api/v1/ai', aiRoutes);
 
 
 // Root API
