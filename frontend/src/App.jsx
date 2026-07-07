@@ -16,8 +16,7 @@ import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
 import Departments from './pages/Departments';
 import Login from './pages/Login';
-import LiveMonitor from './pages/LiveMonitor';
-import DataHealth from './pages/DataHealth';
+import AttendanceMatrix from './pages/AttendanceMatrix';
 
 function LayoutWrapper() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -57,13 +56,12 @@ function LayoutWrapper() {
               <Route path="/students" element={<Students />} />
               <Route path="/contests" element={<Contests />} />
               <Route path="/attendance" element={<Attendance />} />
-              <Route path="/live-monitor" element={<LiveMonitor />} />
               <Route path="/analytics" element={<Analytics />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/archive" element={<Archive />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/attendance-matrix" element={<AttendanceMatrix />} />
               <Route path="/departments" element={<Departments />} />
-              <Route path="/admin/data-health" element={user.role === 'Super Admin' ? <DataHealth /> : <Navigate to="/" replace />} />
 
               {/* Fallback routing */}
               <Route path="*" element={<Navigate to="/" replace />} />

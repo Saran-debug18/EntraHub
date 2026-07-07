@@ -13,6 +13,7 @@ const upload = multer({
 // Attendance routes
 router.post('/upload', upload.single('file'), attendanceController.processContestUpload);
 router.post('/override', attendanceController.overrideAttendance);
+router.get('/matrix', attendanceController.getAttendanceMatrix);
 router.get('/contest/:contestId', attendanceController.getContestAttendance);
 router.get('/student/:studentId', attendanceController.getStudentAttendanceHistory);
 

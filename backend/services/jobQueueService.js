@@ -182,5 +182,6 @@ module.exports = {
   cancelJob,
   JOB_STATUS,
   JOB_TYPE,
-  on: (event, listener) => emitter.on(event, listener)
+  on: (event, listener) => emitter.on(event, listener),
+  getEmitter: () => emitter
 };

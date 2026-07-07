@@ -15,6 +15,7 @@ router.post('/analytics-recalc', authorize(['Super Admin', 'HOD', 'Faculty']), j
 router.post('/export', authorize(['Super Admin', 'HOD', 'Faculty', 'Placement Coordinator']), jobController.triggerExportJob);
 router.post('/backfill', authorize(['Super Admin', 'HOD', 'Faculty']), jobController.triggerAttendanceBackfill);
 router.get('/:id/download', authorize(['Super Admin', 'HOD', 'Faculty', 'Placement Coordinator', 'Student']), jobController.downloadJobFile);
+router.get('/:id/stream', authorize(['Super Admin', 'HOD', 'Faculty']), jobController.streamJobProgress);
 router.get('/:id', authorize(['Super Admin', 'HOD', 'Faculty', 'Placement Coordinator', 'Student']), jobController.getJob);
 router.post('/:id/cancel', authorize(['Super Admin', 'HOD', 'Faculty']), jobController.cancelJob);
 

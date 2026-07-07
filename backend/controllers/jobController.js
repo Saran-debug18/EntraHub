@@ -57,8 +57,10 @@ async function triggerSyncJob(req, res) {
     { triggeredBy: 'manual', timestamp: new Date().toISOString() },
     async (job, updateProgress) => {
       updateProgress(5, 'Starting platform synchronization...');
-      const result = await syncAllData();
-      updateProgress(95, 'Invalidating analytics cache...');
+      const result = await syncAllData(true, ({ percent, message }) => {
+        updateProgress(percent, message);
+      });
+      updateProgress(98, 'Invalidating analytics cache...');
       invalidateAll();
       updateProgress(100, 'Sync completed');
       return result;
@@ -195,6 +197,50 @@ async function downloadJobFile(req, res) {
   return res.download(result.filePath, result.filename);
 }
 
+/**
+ * SSE endpoint — streams live progress events for a job.
+ */
+async function streamJobProgress(req, res) {
+  const { id } = req.params;
+  const { getEmitter, getJob: _getJob } = require('../services/jobQueueService');
+
+  const job = _getJob(id);
+  if (!job) return res.status(404).json({ success: false, message: 'Job not found' });
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+
+  const send = (data) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(data)}\n\n`);
+  };
+
+  // If job already done, send final state and close
+  if (job.status === 'COMPLETED' || job.status === 'FAILED' || job.status === 'CANCELLED') {
+    send({ progress: job.progress, message: job.message, status: job.status, done: true });
+    return res.end();
+  }
+
+  send({ progress: job.progress, message: job.message, status: job.status, done: false });
+
+  const emitter = getEmitter();
+  const onProgress = (j) => { if (j.id === id) send({ progress: j.progress, message: j.message, status: j.status, done: false }); };
+  const onDone = (j) => { if (j.id === id) { send({ progress: 100, message: j.message, status: j.status, done: true }); res.end(); } };
+  const onFailed = (j) => { if (j.id === id) { send({ progress: j.progress, message: j.message, status: j.status, done: true, error: j.error }); res.end(); } };
+
+  emitter.on('job:progress', onProgress);
+  emitter.on('job:completed', onDone);
+  emitter.on('job:failed', onFailed);
+
+  req.on('close', () => {
+    emitter.off('job:progress', onProgress);
+    emitter.off('job:completed', onDone);
+    emitter.off('job:failed', onFailed);
+  });
+}
+
 module.exports = {
   listJobs,
   getJob,
@@ -205,5 +251,6 @@ module.exports = {
   invalidateCache,
   triggerExportJob,
   triggerAttendanceBackfill,
-  downloadJobFile
+  downloadJobFile,
+  streamJobProgress
 };

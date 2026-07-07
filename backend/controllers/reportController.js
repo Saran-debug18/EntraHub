@@ -20,15 +20,15 @@ async function getDashboardStats(req, res) {
     // Fetch lowAttendanceStudents and studentsWithoutProfiles directly from DB as they are alert-specific
     const lowAttendanceStudents = await db.query(
       `SELECT u.id, u.name, u.roll_no as register_number, u.department, u.section,
-              (SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id) as total_contests,
-              (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.user_id = u.id) as present_count,
-              ROUND((SELECT COUNT(*) FROM ParticipationLogs p WHERE p.user_id = u.id) /
-                NULLIF((SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id), 0) * 100) as attendance_percentage
+              (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id) as total_contests,
+              (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id AND ar.attendance_status = 'PRESENT') as present_count,
+              ROUND((SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id AND ar.attendance_status = 'PRESENT') /
+                NULLIF((SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id), 0) * 100) as attendance_percentage
        FROM Users u
        WHERE u.status = 'active'
-         AND (SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id) >= 3
-         AND (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.user_id = u.id) /
-             NULLIF((SELECT COUNT(*) FROM Registrations r WHERE r.user_id = u.id), 0) * 100 < 30
+         AND (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id) >= 1
+         AND (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id AND ar.attendance_status = 'PRESENT') /
+             NULLIF((SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.user_id = u.id), 0) * 100 < 30
        ORDER BY attendance_percentage ASC
        LIMIT 10`
     );
@@ -160,13 +160,16 @@ async function getContestsReport(req, res) {
       sql = `
         SELECT c.title as name, c.slug as contest_slug, c.contest_status, c.start_time as date, c.duration,
                (SELECT COUNT(*) FROM Users WHERE status = 'active' AND academic_batch = ?) as total_students,
-               (SELECT COUNT(*) FROM ParticipationLogs p JOIN Users u ON p.user_id = u.id WHERE p.contest_id = c.contest_id AND u.academic_batch = ?) as present_count,
-               (SELECT COUNT(*) FROM Registrations r JOIN Users u ON r.user_id = u.id WHERE r.contest_id = c.contest_id AND u.academic_batch = ?) -
-               (SELECT COUNT(*) FROM ParticipationLogs p JOIN Users u ON p.user_id = u.id WHERE p.contest_id = c.contest_id AND u.academic_batch = ?) as absent_count,
+               (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Users u ON ar.user_id = u.id
+                WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT' AND u.academic_batch = ?) as present_count,
+               (SELECT COUNT(*) FROM Users WHERE status = 'active' AND academic_batch = ?) -
+               (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Users u ON ar.user_id = u.id
+                WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT' AND u.academic_batch = ?) as absent_count,
                0 as not_applicable_count,
                IFNULL(ROUND(
-                 (SELECT COUNT(*) FROM ParticipationLogs p JOIN Users u ON p.user_id = u.id WHERE p.contest_id = c.contest_id AND u.academic_batch = ?) /
-                 NULLIF((SELECT COUNT(*) FROM Registrations r JOIN Users u ON r.user_id = u.id WHERE r.contest_id = c.contest_id AND u.academic_batch = ?), 0) * 100
+                 (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Users u ON ar.user_id = u.id
+                  WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT' AND u.academic_batch = ?) /
+                 NULLIF((SELECT COUNT(*) FROM Users WHERE status = 'active' AND academic_batch = ?), 0) * 100
                ), 0) as attendance_percentage
         FROM Contests c
         WHERE c.contest_status != 'Cancelled'
@@ -177,13 +180,13 @@ async function getContestsReport(req, res) {
       sql = `
         SELECT c.contest_id, c.title as name, c.slug as contest_slug, c.contest_status, c.start_time as date, c.duration,
                (SELECT COUNT(*) FROM Users WHERE status = 'active') as total_students,
-               (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.contest_id = c.contest_id) as present_count,
-               (SELECT COUNT(*) FROM Registrations r WHERE r.contest_id = c.contest_id) -
-               (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.contest_id = c.contest_id) as absent_count,
+               (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT') as present_count,
+               (SELECT COUNT(*) FROM Users WHERE status = 'active') -
+               (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT') as absent_count,
                0 as not_applicable_count,
                IFNULL(ROUND(
-                 (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.contest_id = c.contest_id) /
-                 NULLIF((SELECT COUNT(*) FROM Registrations r WHERE r.contest_id = c.contest_id), 0) * 100
+                 (SELECT COUNT(*) FROM AttendanceRecords ar WHERE ar.contest_id = c.contest_id AND ar.attendance_status = 'PRESENT') /
+                 NULLIF((SELECT COUNT(*) FROM Users WHERE status = 'active'), 0) * 100
                ), 0) as attendance_percentage
         FROM Contests c
         WHERE 1=1
@@ -223,15 +226,15 @@ async function getDepartmentReport(req, res) {
       `SELECT u.department,
               COUNT(DISTINCT u.id) as total_students,
               IFNULL(SUM(
-                (SELECT COUNT(*) FROM Registrations r JOIN Contests c ON r.contest_id = c.contest_id
-                 WHERE r.user_id = u.id AND c.contest_status = 'Rated'
-                   AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW())
-              ), 0) as total_records,
-              IFNULL(SUM(
-                (SELECT COUNT(*) FROM ParticipationLogs p JOIN Contests c ON p.contest_id = c.contest_id
-                 WHERE p.user_id = u.id AND c.contest_status = 'Rated'
-                   AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW())
+                (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Contests c ON ar.contest_id = c.contest_id
+                 WHERE ar.user_id = u.id AND c.contest_status = 'Rated'
+                   AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()
+                   AND ar.attendance_status = 'PRESENT')
               ), 0) as present_count,
+              IFNULL(SUM(
+                (SELECT COUNT(*) FROM AttendanceRecords ar
+                 WHERE ar.user_id = u.id)
+              ), 0) as total_records,
               IFNULL(ROUND(AVG(lp.current_rating)), 0) as average_rating,
               IFNULL(ROUND(MAX(lp.highest_rating)), 0) as peak_rating
        FROM Users u
@@ -261,15 +264,15 @@ async function getSectionReport(req, res) {
              CONCAT(u.department, ' - ', u.section) as section_label,
              COUNT(DISTINCT u.id) as total_students,
              IFNULL(SUM(
-               (SELECT COUNT(*) FROM Registrations r JOIN Contests c ON r.contest_id = c.contest_id
-                WHERE r.user_id = u.id AND c.contest_status = 'Rated'
-                  AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW())
-             ), 0) as total_records,
-             IFNULL(SUM(
-               (SELECT COUNT(*) FROM ParticipationLogs p JOIN Contests c ON p.contest_id = c.contest_id
-                WHERE p.user_id = u.id AND c.contest_status = 'Rated'
-                  AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW())
+               (SELECT COUNT(*) FROM AttendanceRecords ar JOIN Contests c ON ar.contest_id = c.contest_id
+                WHERE ar.user_id = u.id AND c.contest_status = 'Rated'
+                  AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()
+                  AND ar.attendance_status = 'PRESENT')
              ), 0) as present_count,
+             IFNULL(SUM(
+               (SELECT COUNT(*) FROM AttendanceRecords ar
+                WHERE ar.user_id = u.id)
+             ), 0) as total_records,
              IFNULL(ROUND(AVG(lp.current_rating)), 0) as average_rating
       FROM Users u
       LEFT JOIN LeetCodeProfiles lp ON u.id = lp.user_id
@@ -298,12 +301,11 @@ async function getAttendanceHeatmap(req, res) {
     const targetYear = year ? parseInt(year, 10) : new Date().getFullYear();
     let sql = `
       SELECT DATE(c.start_time) as date,
-             COUNT(DISTINCT p.user_id) as participant_count,
-             COUNT(DISTINCT r.user_id) as registered_count,
+             IFNULL(par.cnt, 0) as participant_count,
+             (SELECT COUNT(*) FROM Users WHERE status = 'active') as registered_count,
              c.contest_type, c.contest_status
       FROM Contests c
-      LEFT JOIN ParticipationLogs p ON p.contest_id = c.contest_id
-      LEFT JOIN Registrations r ON r.contest_id = c.contest_id
+      LEFT JOIN (SELECT contest_id, COUNT(*) as cnt FROM AttendanceRecords WHERE attendance_status = 'PRESENT' GROUP BY contest_id) par ON par.contest_id = c.contest_id
       WHERE YEAR(c.start_time) = ? AND c.contest_status != 'Cancelled'
     `;
     const params = [targetYear];

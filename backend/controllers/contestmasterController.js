@@ -190,22 +190,22 @@ async function getPlatformAnalytics(req, res) {
       }
     }
 
-    // 3. Scoping registration and attendance count dynamically to active batch users
-    let regCountSubquery = "SELECT COUNT(*) FROM Registrations r JOIN Users u ON r.user_id = u.id WHERE r.contest_id = c.contest_id AND u.status = 'active'";
-    let attCountSubquery = "SELECT COUNT(*) FROM ParticipationLogs p JOIN Users u ON p.user_id = u.id WHERE p.contest_id = c.contest_id AND u.status = 'active'";
+    // 3. Scoping attendance count dynamically to active batch users (source of truth: AttendanceRecords)
+    let attCountSubquery = "SELECT COUNT(*) FROM AttendanceRecords ar2 JOIN Users u ON ar2.user_id = u.id WHERE ar2.contest_id = c.contest_id AND ar2.attendance_status = 'PRESENT' AND u.status = 'active'";
+    let regCountSubquery = "SELECT COUNT(*) FROM Users u WHERE u.status = 'active'";
     const countParams = [];
-    
+
     if (batch) {
-      regCountSubquery += " AND u.academic_batch = ?";
       attCountSubquery += " AND u.academic_batch = ?";
+      regCountSubquery += " AND u.academic_batch = ?";
       countParams.push(batch, batch);
     }
 
     const dbContests = await db.query(
       `SELECT c.contest_id, c.title as contest_name, c.slug as contest_slug, c.start_time as contest_date, c.contest_status, c.contest_type, c.duration,
               ar.attendance_status, ar.attendance_source, ar.remarks, ar.last_updated,
-              (SELECT COUNT(*) FROM Registrations r WHERE r.contest_id = c.contest_id AND r.user_id = ?) as is_registered,
-              (SELECT COUNT(*) FROM ParticipationLogs p WHERE p.contest_id = c.contest_id AND p.user_id = ?) as is_joined,
+              (SELECT COUNT(*) FROM AttendanceRecords ar3 WHERE ar3.contest_id = c.contest_id AND ar3.user_id = ? AND ar3.attendance_status = 'PRESENT') as is_registered,
+              (SELECT COUNT(*) FROM AttendanceRecords ar4 WHERE ar4.contest_id = c.contest_id AND ar4.user_id = ? AND ar4.attendance_status = 'PRESENT') as is_joined,
               (${regCountSubquery}) as registration_count,
               (${attCountSubquery}) as attendance_count
        FROM Contests c

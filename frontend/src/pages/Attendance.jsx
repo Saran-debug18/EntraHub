@@ -28,9 +28,13 @@ function Attendance() {
   const [loadingHealth, setLoadingHealth] = useState(false);
   const [loadingJobs, setLoadingJobs] = useState(false);
   const backfillPollRef = useRef(null);
+  const syncEsRef = useRef(null);
   const [isBackfilling, setIsBackfilling] = useState(false);
   const [backfillProgress, setBackfillProgress] = useState(0);
   const [backfillMessage, setBackfillMessage] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState(0);
+  const [syncLog, setSyncLog] = useState([]);
 
   // LeetCode Contest Ranking Search States
   const [lcContestSlug, setLcContestSlug] = useState('weekly-contest-390');
@@ -103,13 +107,41 @@ function Attendance() {
   const handleTriggerSync = async () => {
     setError('');
     setSuccess('');
+    if (syncEsRef.current) { syncEsRef.current.close(); syncEsRef.current = null; }
+    setIsSyncing(true);
+    setSyncProgress(0);
+    setSyncLog([]);
     try {
       const res = await axios.post('/api/jobs/sync');
-      if (res.data.success) {
-        setSuccess('Manual platform synchronization enqueued successfully.');
+      if (!res.data.success) throw new Error(res.data.message || 'Failed to start sync');
+      const jobId = res.data.jobId;
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token') || '';
+      const es = new EventSource(`/api/jobs/${jobId}/stream?token=${token}`);
+      syncEsRef.current = es;
+      es.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          setSyncProgress(data.progress || 0);
+          setSyncLog(prev => [...prev.slice(-49), { msg: data.message, pct: data.progress }]);
+          if (data.done) {
+            es.close();
+            syncEsRef.current = null;
+            setIsSyncing(false);
+            if (data.error) setError('Sync failed: ' + data.error);
+            else setSuccess('Sync complete — all platform data updated.');
+            fetchJobs();
+          }
+        } catch {}
+      };
+      es.onerror = () => {
+        es.close();
+        syncEsRef.current = null;
+        setIsSyncing(false);
+        setSuccess('Sync running in background — check job queue below.');
         fetchJobs();
-      }
+      };
     } catch (e) {
+      setIsSyncing(false);
       setError('Failed to trigger synchronization: ' + (e.response?.data?.message || e.message));
     }
   };
@@ -974,12 +1006,24 @@ function Attendance() {
           <div className="grid gap-6 md:grid-cols-3 animate-fade-in">
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
               <h3 className="text-sm font-bold text-slate-800 dark:text-white">Platform Synchronization</h3>
-              <p className="text-xs text-slate-400 mt-1">Triggers a background job to fetch latest profile ratings and contest logs from LeetCode, CodeChef, Codeforces, and HackerRank.</p>
+              <p className="text-xs text-slate-400 mt-1">Fetches latest contest attendance and ratings from LeetCode, CodeChef, and Codeforces for all students.</p>
+              {isSyncing && (
+                <div className="mt-3 space-y-1">
+                  <div className="flex justify-between text-xs text-slate-500 font-medium">
+                    <span>{syncLog[syncLog.length - 1]?.msg || 'Starting...'}</span>
+                    <span>{syncProgress}%</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div className="h-full bg-primary-500 transition-all duration-300" style={{ width: `${syncProgress}%` }} />
+                  </div>
+                </div>
+              )}
               <button
                 onClick={handleTriggerSync}
-                className="mt-4 w-full rounded-xl bg-primary-600 hover:bg-primary-500 py-2.5 text-xs font-bold text-white shadow-sm transition-all"
+                disabled={isSyncing}
+                className="mt-4 w-full rounded-xl bg-primary-600 hover:bg-primary-500 py-2.5 text-xs font-bold text-white shadow-sm transition-all disabled:opacity-60"
               >
-                Sync Platform Data
+                {isSyncing ? `Syncing... ${syncProgress}%` : 'Sync Platform Data'}
               </button>
             </div>
             

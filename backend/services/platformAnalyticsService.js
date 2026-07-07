@@ -112,25 +112,20 @@ async function getLeaderboards({ department, section, academicBatch, sortBy = 'r
       `SELECT u.id, u.name, u.roll_no as register_number,
               u.leetcode_username, u.codechef_username, u.codeforces_username, u.hackerrank_username,
               u.department,
-              (SELECT COUNT(*) FROM Registrations r JOIN Contests c ON r.contest_id = c.contest_id
-               WHERE r.user_id = u.id AND c.contest_status = 'Rated'
-                 AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()) as total_contests,
-              (SELECT COUNT(*) FROM ParticipationLogs p JOIN Contests c ON p.contest_id = c.contest_id
-               WHERE p.user_id = u.id AND c.contest_status = 'Rated'
-                 AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()) as present_count,
+              (SELECT COUNT(*) FROM AttendanceRecords ar
+               WHERE ar.user_id = u.id) as total_contests,
+              (SELECT COUNT(*) FROM AttendanceRecords ar
+               WHERE ar.user_id = u.id AND ar.attendance_status = 'PRESENT') as present_count,
               ROUND(IFNULL(
-                (SELECT COUNT(*) FROM ParticipationLogs p JOIN Contests c ON p.contest_id = c.contest_id
-                 WHERE p.user_id = u.id AND c.contest_status = 'Rated'
-                   AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()) /
-                NULLIF((SELECT COUNT(*) FROM Registrations r JOIN Contests c ON r.contest_id = c.contest_id
-                 WHERE r.user_id = u.id AND c.contest_status = 'Rated'
-                   AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()), 0) * 100, 0)
+                (SELECT COUNT(*) FROM AttendanceRecords ar
+                 WHERE ar.user_id = u.id AND ar.attendance_status = 'PRESENT') /
+                NULLIF((SELECT COUNT(*) FROM AttendanceRecords ar
+                 WHERE ar.user_id = u.id), 0) * 100, 0)
               ) as attendance_percentage
        FROM Users u
        WHERE u.status = 'active'${filterSql}
-         AND (SELECT COUNT(*) FROM Registrations r JOIN Contests c ON r.contest_id = c.contest_id
-              WHERE r.user_id = u.id AND c.contest_status = 'Rated'
-                AND c.start_time + INTERVAL IFNULL(c.duration,5400) SECOND <= NOW()) >= 3
+         AND (SELECT COUNT(*) FROM AttendanceRecords ar
+              WHERE ar.user_id = u.id) >= 1
        ORDER BY attendance_percentage DESC, present_count DESC
        LIMIT 20`,
       params

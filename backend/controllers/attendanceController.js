@@ -276,7 +276,11 @@ async function getContestAttendance(req, res) {
       return res.status(404).json({ success: false, message: 'Contest not found.' });
     }
     const contest = contestRows[0];
-    const platform = 'leetcode';
+
+    // Detect platform from slug
+    let platform = 'leetcode';
+    if (contest.slug.startsWith('codechef-')) platform = 'codechef';
+    else if (contest.slug.startsWith('codeforces-')) platform = 'codeforces';
 
     // Map platform parameters
     const usernameCol = `${platform}_username`;
@@ -787,9 +791,113 @@ async function getStudentAttendanceHistory(req, res) {
   }
 }
 
+async function getAttendanceMatrix(req, res) {
+  const { platform = 'leetcode', batch, department, section, from, to, limit = 15 } = req.query;
+
+  try {
+    // Resolve platform username column and profile table
+    const usernameCol = `${platform}_username`;
+    const profileTable = platform === 'leetcode' ? 'LeetCodeProfiles' :
+                         platform === 'codechef' ? 'CodeChefProfiles' : 'CodeforcesProfiles';
+
+    // Fetch contests (past only, ordered newest first, capped at limit)
+    let contestSql = `
+      SELECT contest_id, title, slug, start_time, contest_status
+      FROM Contests
+      WHERE start_time <= NOW() AND contest_status != 'Cancelled'
+    `;
+    const contestParams = [];
+    if (from) { contestSql += ' AND start_time >= ?'; contestParams.push(from); }
+    if (to)   { contestSql += ' AND start_time <= ?'; contestParams.push(to); }
+    // Filter by platform from slug
+    if (platform === 'leetcode') {
+      contestSql += " AND (slug LIKE 'weekly-contest-%' OR slug LIKE 'biweekly-contest-%')";
+    } else if (platform === 'codechef') {
+      contestSql += " AND slug LIKE 'codechef-%'";
+    } else if (platform === 'codeforces') {
+      contestSql += " AND slug LIKE 'codeforces-%'";
+    }
+    contestSql += ` ORDER BY start_time DESC LIMIT ?`;
+    contestParams.push(Number(limit));
+    const contests = await db.query(contestSql, contestParams);
+
+    if (contests.length === 0) {
+      return res.json({ success: true, contests: [], students: [], matrix: {} });
+    }
+
+    // Fetch eligible students
+    let studentSql = `
+      SELECT u.id, u.name, u.roll_no as register_number, u.department, u.section, u.academic_batch,
+             u.${usernameCol} as platform_username,
+             u.academic_start_date, u.academic_end_date,
+             IFNULL(lp.current_rating, 0) as current_rating
+      FROM Users u
+      LEFT JOIN ${profileTable} lp ON u.id = lp.user_id
+      WHERE u.status = 'active' AND u.${usernameCol} IS NOT NULL AND u.${usernameCol} != ''
+    `;
+    const studentParams = [];
+    if (batch)      { studentSql += ' AND u.academic_batch = ?'; studentParams.push(batch); }
+    if (department) { studentSql += ' AND u.department = ?'; studentParams.push(department); }
+    if (section)    { studentSql += ' AND u.section = ?'; studentParams.push(section); }
+    studentSql += ' ORDER BY u.roll_no ASC';
+    const students = await db.query(studentSql, studentParams);
+
+    if (students.length === 0) {
+      return res.json({ success: true, contests, students: [], matrix: {} });
+    }
+
+    // Fetch all attendance records for these contests and students
+    const contestIds = contests.map(c => c.contest_id);
+    const studentIds = students.map(s => s.id);
+    const placeholderC = contestIds.map(() => '?').join(',');
+    const placeholderS = studentIds.map(() => '?').join(',');
+
+    const records = await db.query(
+      `SELECT user_id, contest_id, attendance_status
+       FROM AttendanceRecords
+       WHERE contest_id IN (${placeholderC}) AND user_id IN (${placeholderS})`,
+      [...contestIds, ...studentIds]
+    );
+
+    // Build matrix: matrix[studentId][contestId] = 'PRESENT' | 'ABSENT' | null
+    const matrix = {};
+    for (const s of students) matrix[s.id] = {};
+    for (const r of records) {
+      if (matrix[r.user_id]) matrix[r.user_id][r.contest_id] = r.attendance_status;
+    }
+
+    // Compute per-student summary
+    const studentsWithStats = students.map(s => {
+      const attended = contestIds.filter(cid => matrix[s.id][cid] === 'PRESENT').length;
+      const eligible = contestIds.filter(cid => {
+        const contest = contests.find(c => c.contest_id === cid);
+        if (!contest) return false;
+        if (!s.academic_start_date || !s.academic_end_date) return true;
+        const cDate = new Date(contest.start_time);
+        const start = new Date(s.academic_start_date);
+        const end = new Date(s.academic_end_date);
+        end.setHours(23, 59, 59, 999);
+        return cDate >= start && cDate <= end;
+      }).length;
+      return { ...s, attended, eligible, percentage: eligible > 0 ? Math.round((attended / eligible) * 100) : 0 };
+    });
+
+    return res.json({
+      success: true,
+      contests: contests.reverse(), // chronological order for display
+      students: studentsWithStats,
+      matrix
+    });
+  } catch (err) {
+    console.error('[AttendanceMatrix] Error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   processContestUpload,
   getContestAttendance,
   overrideAttendance,
-  getStudentAttendanceHistory
+  getStudentAttendanceHistory,
+  getAttendanceMatrix
 };

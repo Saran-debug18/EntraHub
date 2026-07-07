@@ -40,7 +40,7 @@ let isSyncAllDataRunning = false;
  * Perform synchronization of contest data for all active students.
  * Uses EntrantHub as the primary source of contest metadata.
  */
-async function syncAllData(forceSync = false) {
+async function syncAllData(forceSync = false, onProgress = null) {
   if (isSyncAllDataRunning) {
     console.warn('[Sync] syncAllData already running — skipping duplicate invocation.');
     return { success: false, skipped: true, reason: 'Sync already in progress' };
@@ -78,6 +78,7 @@ async function syncAllData(forceSync = false) {
     }
 
     console.log(`[Sync] Found ${users.length} active student(s) to process.`);
+    if (onProgress) onProgress({ percent: 5, message: 'Fetching student list...', done: false });
 
     // 2. Fetch master contest list from EntrantHub
     console.log('[Sync] Fetching master contests list from EntrantHub...');
@@ -129,6 +130,7 @@ async function syncAllData(forceSync = false) {
           await syncStudentPlatform(user.id, platform, forceSync);
         }
         studentsProcessed++;
+        if (onProgress) onProgress({ percent: Math.round(10 + (studentsProcessed / users.length) * 75), message: `Synced ${user.name}`, student: user.name, done: false });
         await sleep(600); // Prevent rate limits
       } catch (err) {
         console.error(`[Sync] Failed to refresh platform profiles for user ${user.name}:`, err.message);
@@ -253,6 +255,8 @@ async function syncAllData(forceSync = false) {
       duration: `${syncDuration}s`
     });
 
+    if (onProgress) onProgress({ percent: 100, message: 'Sync complete', done: true });
+
     return {
       success: true,
       contestsSynced: endedContests.length,
@@ -310,13 +314,19 @@ async function seedMasterContests() {
 }
 
 /**
- * Initialize background cron job (runs daily at 1:00 AM)
+ * Initialize background cron job (runs every 6 hours)
  */
 function initScheduler() {
-  console.log('[Scheduler] Initializing automated daily EntrantHub sync (1:00 AM)...');
-  
-  cron.schedule('0 1 * * *', async () => {
-    console.log('[Scheduler] Executing scheduled daily sync...');
+  console.log('[Scheduler] Initializing automated sync (every 6 hours)...');
+
+  // Run once immediately on startup so data is fresh without waiting 6 hours
+  setTimeout(() => {
+    console.log('[Scheduler] Running initial startup sync...');
+    syncAllData().catch(err => console.error('[Scheduler] Startup sync failed:', err.message));
+  }, 15000); // 15s delay to let DB fully initialize
+
+  cron.schedule('0 */6 * * *', async () => {
+    console.log('[Scheduler] Executing scheduled sync...');
     try {
       await syncAllData();
       console.log('[Scheduler] Scheduled daily sync executed successfully.');
